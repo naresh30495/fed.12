@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NextAuth Demo Frontend</title>
+
+  <!-- Tailwind CDN for quick styling (optional) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    body { background: #f3f4f6; }
+    img.avatar { width: 64px; height: 64px; border-radius: 9999px; object-fit: cover; }
+    .muted { color: #6b7280; }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-6">
+  <div class="w-full max-w-xl bg-white rounded-lg shadow p-6">
+    <h1 class="text-2xl font-bold mb-4">NextAuth.js — Simple Frontend</h1>
+
+    <div id="not-signed-in" class="space-y-3">
+      <p class="muted">You are not signed in.</p>
+
+      <!-- Sign in link that redirects to NextAuth provider sign-in -->
+      <!-- Change 'google' to the provider id you configured (e.g., 'github') -->
+      <a id="signinGoogle" href="/api/auth/signin/google"
+         class="inline-block bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
+        Sign in with Google
+      </a>
+
+      <p class="text-sm muted mt-2">After signing in you will be redirected back to the app and the session info below will update automatically (polling).</p>
+    </div>
+
+    <div id="signed-in" class="hidden space-y-4">
+      <div class="flex items-center gap-4">
+        <img id="userImage" class="avatar" src="" alt="User picture" />
+        <div>
+          <div id="userName" class="font-semibold"></div>
+          <div id="userEmail" class="muted text-sm"></div>
+        </div>
+      </div>
+
+      <!-- Sign out form (POST to NextAuth signout) -->
+      <form id="signoutForm" method="POST" action="/api/auth/signout" class="flex items-center gap-3">
+        <!-- NextAuth expects a POST. Optionally include callbackUrl input -->
+        <input type="hidden" name="callbackUrl" value="/" />
+        <button type="submit" class="bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700">Sign out</button>
+        <a id="dashboardLink" href="/dashboard" class="ml-2 underline text-blue-600">Go to Dashboard (protected)</a>
+      </form>
+    </div>
+
+    <hr class="my-4" />
+
+    <div>
+      <h2 class="text-lg font-medium mb-2">Session Info (live)</h2>
+      <pre id="sessionDump" class="bg-gray-50 p-3 rounded text-sm text-xs overflow-auto" style="max-height:220px;"></pre>
+    </div>
+
+    <p class="text-xs muted mt-4">Notes: This page expects NextAuth's endpoints to be available on the same origin:
+      <code class="bg-gray-100 px-1 rounded">/api/auth/session</code>, <code class="bg-gray-100 px-1 rounded">/api/auth/signin/google</code>, and <code class="bg-gray-100 px-1 rounded">/api/auth/signout</code>.
+    </p>
+  </div>
+
+  <script>
+    // Poll /api/auth/session to show sign-in state and user details.
+    // This allows the static HTML page to work as a simple frontend for NextAuth.
+    (function() {
+      const POLL_INTERVAL = 2500; // ms
+      const sessionDump = document.getElementById('sessionDump');
+      const signedInEl = document.getElementById('signed-in');
+      const notSignedInEl = document.getElementById('not-signed-in');
+      const userNameEl = document.getElementById('userName');
+      const userEmailEl = document.getElementById('userEmail');
+      const userImageEl = document.getElementById('userImage');
+      const signinGoogle = document.getElementById('signinGoogle');
+
+      // If your NextAuth provider is Github, use '/api/auth/signin/github' instead
+      // signinGoogle.href = '/api/auth/signin/github';
+
+      async function fetchSession() {
+        try {
+          const res = await fetch('/api/auth/session', { credentials: 'same-origin' });
+          if (!res.ok) {
+            // When unauthenticated the endpoint typically returns 200 with null body,
+            // but some setups might return 401. We'll handle both.
+            const text = await res.text().catch(() => '');
+            if (text === '' || text === 'null') {
+              handleNoSession();
+              return null;
+            }
+          }
+          const data = await res.json();
+          if (!data) { handleNoSession(); return null; }
+          handleSession(data);
+          return data;
+        } catch (err) {
+          // Network or server error
+          console.warn('Could not fetch /api/auth/session:', err);
+          // show "not signed in" but keep raw error in dump
+          sessionDump.textContent = 'Error fetching session: ' + err.message;
+          handleNoSession();
+          return null;
+        }
+      }
+
+      function handleNoSession() {
+        signedInEl.classList.add('hidden');
+        notSignedInEl.classList.remove('hidden');
+        sessionDump.textContent = 'No active session';
+        userNameEl.textContent = '';
+        userEmailEl.textContent = '';
+        userImageEl.src = '';
+      }
+
+      function handleSession(session) {
+        // next-auth session shape: { user: { name, email, image }, expires, ... }
+        signedInEl.classList.remove('hidden');
+        notSignedInEl.classList.add('hidden');
+        const user = session.user || {};
+        userNameEl.textContent = user.name || '(no name)';
+        userEmailEl.textContent = user.email || '';
+        userImageEl.src = user.image || 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+        sessionDump.textContent = JSON.stringify(session, null, 2);
+      }
+
+      // Poller
+      let poller = null;
+      async function startPolling() {
+        await fetchSession();
+        poller = setInterval(fetchSession, POLL_INTERVAL);
+      }
+      startPolling();
+
+      // Optionally, if you want to open sign-in in a popup and detect changes quickly,
+      // you could listen to window focus and re-check session on focus:
+      window.addEventListener('focus', () => fetchSession());
+    })();
+  </script>
+</body>
+</html>
